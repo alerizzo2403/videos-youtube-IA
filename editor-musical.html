@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Editor Musical — Fotos + Ritmo + Movimiento</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --card: #1e293b;
+      --border: #334155;
+      --accent: #38bdf8;
+      --accent-2: #0284c7;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 1.25rem;
+    }
+    .app {
+      max-width: 1050px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 1.25rem;
+    }
+    @media (max-width: 860px) { .app { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+    }
+    h1 { margin: 0 0 0.25rem; font-size: 1.25rem; color: var(--accent); }
+    p.sub { margin: 0 0 1rem; font-size: 0.88rem; color: var(--muted); }
+    canvas {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 10px;
+      display: block;
+      cursor: crosshair;
+      border: 1px solid var(--border);
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; align-items: center; }
+    button {
+      background: var(--accent-2);
+      color: #fff;
+      border: 0;
+      border-radius: 8px;
+      padding: 0.55rem 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.88rem;
+    }
+    button:hover { background: var(--accent); color: #061220; }
+    button.secondary { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: #7f1d1d; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    label { display: block; font-size: 0.84rem; color: #cbd5e1; margin-top: 0.75rem; }
+    input[type="file"], select {
+      width: 100%;
+      margin-top: 0.3rem;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.45rem;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .thumbs {
+      display: flex;
+      gap: 0.45rem;
+      overflow-x: auto;
+      margin-top: 0.75rem;
+      padding-bottom: 0.25rem;
+    }
+    .thumb {
+      width: 74px;
+      height: 46px;
+      object-fit: cover;
+      border-radius: 6px;
+      border: 2px solid transparent;
+      cursor: pointer;
+      flex: 0 0 auto;
+    }
+    .thumb.active { border-color: var(--accent); }
+    .timeline {
+      margin-top: 0.85rem;
+      background: var(--card);
+      border-radius: 8px;
+      padding: 0.6rem;
+      font-size: 0.82rem;
+    }
+    .beats {
+      position: relative;
+      height: 22px;
+      background: #0f172a;
+      border-radius: 6px;
+      margin-top: 0.4rem;
+      overflow: hidden;
+    }
+    .beat-mark {
+      position: absolute;
+      top: 0;
+      width: 2px;
+      height: 100%;
+      background: var(--accent);
+      opacity: 0.85;
+    }
+    .status {
+      margin-top: 0.65rem;
+      font-size: 0.84rem;
+      color: var(--accent);
+      min-height: 1.2em;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="card">
+      <h1>Editor Musical Sincronizado</h1>
+      <p class="sub">Subí fotos y canción. Hacé clic en el lienzo para marcar bocas en la foto seleccionada.</p>
+
+      <canvas id="canvas" width="1280" height="720"></canvas>
+
+      <div class="row">
+        <button id="btnPlay" disabled>▶ Reproducir / Sync</button>
+        <button id="btnStop" class="secondary" disabled>⏹ Detener</button>
+        <button id="btnMarkBeat" class="secondary" disabled>+ Marca en tiempo actual</button>
+        <button id="btnRecord" disabled>⏺ Grabar y descargar</button>
+      </div>
+
+      <div class="thumbs" id="thumbs"></div>
+
+      <div class="timeline">
+        <div>
+          Tiempo: <strong id="timeLabel">0.0s / 0.0s</strong> ·
+          Foto activa: <strong id="photoLabel">—</strong> ·
+          Golpes detectados: <strong id="beatsCount">0</strong>
+        </div>
+        <div class="beats" id="beatsBar"></div>
+      </div>
+
+      <div class="status" id="status">Cargá fotos y un archivo de audio para empezar.</div>
+    </div>
+
+    <div class="card">
+      <label>1. Fotos (en orden)</label>
+      <input type="file" id="photoInput" accept="image/*" multiple />
+
+      <label>2. Canción (MP3, WAV, OGG)</label>
+      <input type="file" id="audioInput" accept="audio/*" />
+
+      <label>Resolución de exportación</label>
+      <select id="resSelect">
+        <option value="1280x720" selected>HD 1280×720 (rápido)</option>
+        <option value="1920x1080">Full HD 1920×1080 (YouTube)</option>
+      </select>
+
+      <label>Balanceo suave: <span id="swayVal">0.45</span></label>
+      <input type="range" id="swayRange" min="0" max="1" step="0.05" value="0.45" />
+
+      <label>Movimiento de boca (audio): <span id="mouthVal">0.60</span></label>
+      <input type="range" id="mouthRange" min="0" max="1.5" step="0.05" value="0.60" />
+
+      <label>Sensibilidad de cambio al ritmo: <span id="beatVal">1.35</span></label>
+      <input type="range" id="beatRange" min="1.05" max="2.2" step="0.05" value="1.35" />
+
+      <div class="row">
+        <button id="btnAutoBeats" class="secondary" disabled>Auto-detectar ritmo</button>
+        <button id="btnClearMouths" class="danger" disabled>Borrar bocas de esta foto</button>
+      </div>
+
+      <audio id="audio" crossorigin="anonymous"></audio>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const audio = document.getElementById("audio");
+
+    const state = {
+      photos: [],          // { img, mouths: [{x, y}] } (x,y normalizados 0..1)
+      selectedIdx: 0,
+      beats: [0],          // tiempos en segundos donde cambia la foto
+      playing: false,
+      recording: false,
+      recorder: null,
+      chunks: [],
+      audioCtx: null,
+      analyser: null,
+      freqData: null,
+      sourceNode: null,
+      destNode: null,
+      rafId: null
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const setStatus = (msg) => { $("status").textContent = msg; };
+
+    function updateButtons() {
+      const ready = state.photos.length > 0 && !!audio.src;
+      $("btnPlay").disabled = !ready;
+      $("btnStop").disabled = !ready;
+      $("btnMarkBeat").disabled = !ready;
+      $("btnAutoBeats").disabled = !ready;
+      $("btnRecord").disabled = !ready || state.recording;
+      $("btnClearMouths").disabled = state.photos.length === 0;
+    }
+
+    function renderThumbs() {
+      const wrap = $("thumbs");
+      wrap.innerHTML = "";
+      state.photos.forEach((p, idx) => {
+        const img = document.createElement("img");
+        img.src = p.img.src;
+        img.className = "thumb" + (idx === state.selectedIdx ? " active" : "");
+        img.onclick = () => {
+          state.selectedIdx = idx;
+          renderThumbs();
+          drawFrame(audio.currentTime || 0, 0);
+        };
+        wrap.appendChild(img);
+      });
+    }
+
+    function renderBeatsBar() {
+      const bar = $("beatsBar");
+      bar.innerHTML = "";
+      const dur = audio.duration || 1;
+      state.beats.forEach((t) => {
+        const mark = document.createElement("div");
+        mark.className = "beat-mark";
+        mark.style.left = `${Math.min(100, Math.max(0, (t / dur) * 100))}%`;
+        bar.appendChild(mark);
+      });
+      $("beatsCount").textContent = state.beats.length;
+    }
+
+    function setupAudioGraph() {
+      if (!state.audioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        state.audioCtx = new AudioCtx();
+        state.analyser = state.audioCtx.createAnalyser();
+        state.analyser.fftSize = 256;
+        state.freqData = new Uint8Array(state.analyser.frequencyBinCount);
+        state.sourceNode = state.audioCtx.createMediaElementSource(audio);
+        state.destNode = state.audioCtx.createMediaStreamDestination();
+
+        state.sourceNode.connect(state.analyser);
+        state.analyser.connect(state.audioCtx.destination);
+        state.analyser.connect(state.destNode);
+      }
+      if (state.audioCtx.state === "suspended") state.audioCtx.resume();
+    }
+
+    async function detectBeatsFromFile(file) {
+      setStatus("Analizando golpes de ritmo en la canción...");
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const tempCtx = new AudioCtx();
+      const buf = await tempCtx.decodeAudioData(await file.arrayBuffer());
+      const ch = buf.getChannelData(0);
+      const sr = buf.sampleRate;
+      const win = Math.floor(sr * 0.15);
+      const threshold = parseFloat($("beatRange").value);
+
+      const energies = [];
+      for (let i = 0; i < ch.length; i += win) {
+        let sum = 0;
+        for (let j = i; j < i + win && j < ch.length; j++) sum += ch[j] * ch[j];
+        energies.push(Math.sqrt(sum / win));
+      }
+
+      const avg = energies.reduce((a, b) => a + b, 0) / (energies.length || 1);
+      const detected = [0];
+      let lastTime = 0;
+      const minGap = Math.max(1.2, (buf.duration / Math.max(1, state.photos.length)) * 0.55);
+
+      for (let i = 1; i < energies.length; i++) {
+        const t = (i * win) / sr;
+        if (energies[i] > avg * threshold && t - lastTime >= minGap) {
+          detected.push(Number(t.toFixed(2)));
+          lastTime = t;
+        }
+      }
+
+      // Asegurar al menos un cambio por foto si hay varias
+      if (state.photos.length > 1 && detected.length < state.photos.length) {
+        const step = buf.duration / state.photos.length;
+        state.beats = Array.from({ length: state.photos.length }, (_, i) => Number((i * step).toFixed(2)));
+      } else {
+        state.beats = detected;
+      }
+      await tempCtx.close();
+      renderBeatsBar();
+      setStatus(`Ritmo sincronizado (${state.beats.length} marcas).`);
+    }
+
+    function getPhotoIndexAt(t) {
+      if (!state.photos.length) return 0;
+      let idx = 0;
+      for (let i = 0; i < state.beats.length; i++) {
+        if (t >= state.beats[i]) idx = i % state.photos.length;
+      }
+      return idx;
+    }
+
+    function getAudioEnergy() {
+      if (!state.analyser || !state.freqData) return 0;
+      state.analyser.getByteFrequencyData(state.freqData);
+      let sum = 0;
+      for (let i = 0; i < 32; i++) sum += state.freqData[i];
+      return sum / (32 * 255);
+    }
+
+    function drawFrame(t, energy) {
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, w, h);
+
+      if (!state.photos.length) return;
+
+      const activeIdx = state.playing ? getPhotoIndexAt(t) : state.selectedIdx;
+      const item = state.photos[activeIdx] || state.photos[0];
+      const img = item.img;
+
+      const sway = parseFloat($("swayRange").value);
+      const mouthStrength = parseFloat($("mouthRange").value);
+
+      const scaleBase = Math.max(w / img.width, h / img.height);
+      const zoom = 1.04 + Math.sin(t * 1.4) * 0.03 * sway;
+      const angle = Math.sin(t * 1.1) * 0.018 * sway;
+
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.rotate(angle);
+      ctx.scale(zoom, zoom);
+      const drawW = img.width * scaleBase;
+      const drawH = img.height * scaleBase;
+      ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+      ctx.restore();
+
+      // Movimiento suave de bocas marcadas al compás del audio
+      const openAmt = Math.min(1, energy * 2.2 * mouthStrength);
+      item.mouths.forEach((m) => {
+        const mx = m.x * w;
+        const my = m.y * h;
+        const rx = Math.max(12, w * 0.024);
+        const ry = Math.max(3, h * 0.008 + openAmt * h * 0.022);
+
+        const grad = ctx.createRadialGradient(mx, my, 2, mx, my, rx * 1.6);
+        grad.addColorStop(0, `rgba(25, 10, 12, ${0.35 + openAmt * 0.45})`);
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(mx, my, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Indicador sutil en edición (solo cuando está pausado)
+        if (!state.playing) {
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(mx, my, 8, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      });
+
+      $("timeLabel").textContent = `${t.toFixed(1)}s / ${(audio.duration || 0).toFixed(1)}s`;
+      $("photoLabel").textContent = `#${activeIdx + 1} (${item.mouths.length} bocas)`;
+    }
+
+    function loop() {
+      const t = audio.currentTime || 0;
+      const energy = state.playing ? getAudioEnergy() : 0;
+      drawFrame(t, energy);
+      if (state.playing || state.recording) {
+        state.rafId = requestAnimationFrame(loop);
+      }
+    }
+
+    $("photoInput").addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      state.photos = await Promise.all(
+        files.map((file) => new Promise((res) => {
+          const img = new Image();
+          img.onload = () => res({ img, mouths: [] });
+          img.src = URL.createObjectURL(file);
+        }))
+      );
+      state.selectedIdx = 0;
+      renderThumbs();
+      updateButtons();
+      drawFrame(0, 0);
+      if (audio.src && audio.duration) renderBeatsBar();
+    });
+
+    let lastAudioFile = null;
+    $("audioInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      lastAudioFile = file;
+      audio.src = URL.createObjectURL(file);
+      await new Promise((r) => audio.addEventListener("loadedmetadata", r, { once: true }));
+      updateButtons();
+      if (state.photos.length) await detectBeatsFromFile(file);
+    });
+
+    $("btnAutoBeats").addEventListener("click", async () => {
+      if (lastAudioFile && state.photos.length) await detectBeatsFromFile(lastAudioFile);
+    });
+
+    $("btnMarkBeat").addEventListener("click", () => {
+      const t = Number((audio.currentTime || 0).toFixed(2));
+      if (!state.beats.includes(t)) {
+        state.beats.push(t);
+        state.beats.sort((a, b) => a - b);
+        renderBeatsBar();
+        setStatus(`Marca agregada en ${t}s.`);
+      }
+    });
+
+    canvas.addEventListener("click", (e) => {
+      if (!state.photos.length) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / rect.width;
+      const y = (e.clientY - rect.top) / rect.height;
+      state.photos[state.selectedIdx].mouths.push({ x, y });
+      drawFrame(audio.currentTime || 0, 0);
+      setStatus(`Boca marcada en foto #${state.selectedIdx + 1}.`);
+    });
+
+    $("btnClearMouths").addEventListener("click", () => {
+      if (!state.photos.length) return;
+      state.photos[state.selectedIdx].mouths = [];
+      drawFrame(audio.currentTime || 0, 0);
+    });
+
+    ["swayRange", "mouthRange", "beatRange"].forEach((id) => {
+      $(id).addEventListener("input", () => {
+        if (id === "swayRange") $("swayVal").textContent = Number($(id).value).toFixed(2);
+        if (id === "mouthRange") $("mouthVal").textContent = Number($(id).value).toFixed(2);
+        if (id === "beatRange") $("beatVal").textContent = Number($(id).value).toFixed(2);
+        drawFrame(audio.currentTime || 0, 0);
+      });
+    });
+
+    $("resSelect").addEventListener("change", () => {
+      const [w, h] = $("resSelect").value.split("x").map(Number);
+      canvas.width = w;
+      canvas.height = h;
+      drawFrame(audio.currentTime || 0, 0);
+    });
+
+    $("btnPlay").addEventListener("click", async () => {
+      setupAudioGraph();
+      state.playing = true;
+      await audio.play();
+      loop();
+      setStatus("Reproduciendo sincronizado...");
+    });
+
+    $("btnStop").addEventListener("click", () => {
+      audio.pause();
+      audio.currentTime = 0;
+      state.playing = false;
+      cancelAnimationFrame(state.rafId);
+      drawFrame(0, 0);
+      setStatus("Detenido.");
+    });
+
+    $("btnRecord").addEventListener("click", async () => {
+      setupAudioGraph();
+      const canvasStream = canvas.captureStream(30);
+      const audioTracks = state.destNode.stream.getAudioTracks();
+      const combined = new MediaStream([...canvasStream.getVideoTracks(), ...audioTracks]);
+
+      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
+        ? "video/webm;codecs=vp9,opus"
+        : "video/webm";
+
+      state.chunks = [];
+      state.recorder = new MediaRecorder(combined, { mimeType });
+      state.recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) state.chunks.push(ev.data);
+      };
+      state.recorder.onstop = () => {
+        const blob = new Blob(state.chunks, { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "video_musical_sincronizado.webm";
+        a.click();
+        state.recording = false;
+        state.playing = false;
+        updateButtons();
+        setStatus("¡Video descargado! Listo para revisar o subir a YouTube.");
+      };
+
+      audio.currentTime = 0;
+      state.recording = true;
+      state.playing = true;
+      updateButtons();
+      state.recorder.start();
+      await audio.play();
+      loop();
+      setStatus("Grabando video en tiempo real... no cierres la pestaña.");
+    });
+
+    audio.addEventListener("ended", () => {
+      state.playing = false;
+      cancelAnimationFrame(state.rafId);
+      if (state.recording && state.recorder && state.recorder.state !== "inactive") {
+        state.recorder.stop();
+      }
+      drawFrame(audio.duration || 0, 0);
+    });
+  </script>
+</body>
+</html>
